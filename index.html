@@ -1,0 +1,119 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Notre foyer</title>
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Notre foyer">
+<meta name="claude:search" content="Application de couple en français pour gérer le budget du foyer : compte commun, dépenses et entrées par mois, factures avec échéances, listes de courses et de tâches partagées.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);--bg:#eef0f6;--card:#fff;--ink:#27213c;--mute:#67627c;--line:#d9d8e5;--a:#0d7c72;--b:#f2a93b;--bad:#b83a52;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#181527;--card:#231f36;--ink:#efedf8;--mute:#a9a4c0;--line:#3a3552;--a:#4cc2b5;--bad:#ff8398;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#181527;--card:#231f36;--ink:#efedf8;--mute:#a9a4c0;--line:#3a3552;--a:#4cc2b5;--bad:#ff8398;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:620px;margin:auto;padding:16px}
+h1,h2,.big{font-family:"Bricolage Grotesque",system-ui,sans-serif;margin:0}h1{font-size:1.5rem}h2{font-size:1.15rem;margin:22px 0 8px}
+.big{font-size:2.8rem;font-weight:800;line-height:1.1}.mute{color:var(--mute);font-size:.88rem}
+.box{background:var(--card);border-radius:18px;padding:16px;margin-top:12px}
+nav{display:flex;gap:4px;margin-top:14px;overflow-x:auto}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:9px 11px;min-width:0}
+button{cursor:pointer}:focus-visible{outline:3px solid var(--b)}
+nav button[aria-pressed=true],.go{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+form{display:grid;grid-template-columns:1fr 1fr;gap:8px}form .go{grid-column:1/-1}
+.row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}.row div{flex:1;overflow-wrap:anywhere}
+.row input[type=checkbox]{width:22px;height:22px;accent-color:var(--a)}.done div{text-decoration:line-through;color:var(--mute)}
+.x{border:0;background:none;color:var(--mute)}.plus{color:var(--a);font-weight:700}.late{color:var(--bad)}
+.bar{height:10px;border-radius:9px;background:var(--line);overflow:hidden;margin:5px 0 10px}.bar i{display:block;height:100%;background:var(--a)}
+[hidden]{display:none!important}.head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+</style></head><body><main>
+<div class="head"><h1>Notre foyer</h1><input type="month" id="month" aria-label="Mois"></div>
+<p class="mute" id="status">Connexion…</p>
+<form id="login" class="box" hidden><input type="email" id="mail" placeholder="E-mail" required autocomplete="username"><input type="password" id="pass" placeholder="Mot de passe" required autocomplete="current-password"><button class="go">Se connecter</button></form>
+<div id="app" hidden><nav id="nav"></nav><div id="view"></div><button id="out" class="x">Se déconnecter</button></div>
+</main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script><script src="config.js"></script>
+<script>
+const $=s=>document.querySelector(s),eur=n=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'}).format(n);
+const today=new Date(),iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+let db=null,tab='Résumé',data={tx:{},bills:{},items:{},config:{}};
+const month=$('#month');month.value=iso(today).slice(0,7);
+const names=()=>[data.config.noms?.a||'Moi',data.config.noms?.b||'Mon amour'];
+const list=c=>Object.entries(data[c]).map(([id,v])=>({...v,id}));
+function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+async function save(c,id,v){
+ try{if(db){const r=db.doc(c+'/'+id);v?await r.set(v):await r.delete()}
+ v?data[c][id]=v:delete data[c][id];draw(true)}
+ catch(e){$('#status').textContent='Échec : la modification n’a pas été enregistrée.';draw(true)}}
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+function del(c,id){const b=el('button',{className:'x',textContent:'✕',ariaLabel:'Supprimer'});b.onclick=()=>b.textContent==='✕'?b.textContent='Supprimer ?':save(c,id,null);return b}
+function input(name,ph,type='text',extra={}){return el('input',{name,placeholder:ph,type,required:true,ariaLabel:ph,...extra})}
+function select(name,opts){return el('select',{name,ariaLabel:name},...opts.map(o=>el('option',{textContent:o})))}
+function form(fields,label,fn){const f=el('form',{className:'box'},...fields,el('button',{className:'go',textContent:label}));f.onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(f));if('montant'in v){v.montant=parseFloat(v.montant.replace(',','.'));if(!(v.montant>0))return}f.reset();fn(v)};return f}
+const amount=()=>input('montant','Montant (€)','text',{inputMode:'decimal'});
+const row=(title,sub,...right)=>el('div',{className:'row'},el('div',{},title,el('div',{className:'mute',textContent:sub})),...right);
+const sum=a=>a.reduce((s,t)=>s+t.montant,0);
+const views={
+'Résumé'(v){
+ const all=list('tx'),m=all.filter(t=>t.date.startsWith(month.value)),inc=m.filter(t=>t.type==='Entrée'),out=m.filter(t=>t.type==='Dépense');
+ const acc=sum(all.filter(t=>t.type==='Entrée'))-sum(all.filter(t=>t.type==='Dépense'&&t.qui==='Compte commun'));
+ v.append(el('div',{className:'box'},el('div',{className:'mute',textContent:'Solde du compte commun (tous les mois)'}),el('div',{className:'big',textContent:eur(acc)}),el('p',{textContent:`Ce mois : ${eur(sum(inc))} d’entrées, ${eur(sum(out))} de dépenses`})));
+ const who=el('div',{className:'box'});
+ names().forEach(n=>who.append(el('p',{textContent:`${n} : ${eur(sum(inc.filter(t=>t.qui===n)))} versés au compte, ${eur(sum(out.filter(t=>t.qui===n)))} payés de sa poche`})));
+ v.append(el('h2',{textContent:'Qui a mis quoi'}),who);
+ const cats={};out.forEach(t=>cats[t.cat]=(cats[t.cat]||0)+t.montant);
+ const box=el('div',{className:'box'});Object.entries(cats).sort((a,b)=>b[1]-a[1]).forEach(([c,n])=>{const i=el('i');i.style.width=n/sum(out)*100+'%';box.append(c+' : '+eur(n),el('div',{className:'bar'},i))});
+ if(!out.length)box.textContent='Aucune dépense ce mois. Ajoutez-en une dans « Argent ».';
+ v.append(el('h2',{textContent:'Dépenses par catégorie'}),box);
+ const [a,b]=names();v.append(el('h2',{textContent:'Vos prénoms'}),form([input('a',a),input('b',b)],'Enregistrer les prénoms',x=>save('config','noms',x)));
+},
+'Argent'(v){
+ const d=input('date','Date','date');d.defaultValue=month.value===iso(today).slice(0,7)?iso(today):month.value+'-01';
+ v.append(form([select('type',['Dépense','Entrée']),amount(),input('titre','Description'),d,select('cat',['Courses','Loyer','Électricité','Internet','Transport','Santé','Maison','Loisirs','Salaire / apport','Autre']),select('qui',['Compte commun',...names()])],'Ajouter',x=>save('tx',uid(),x)),
+ el('p',{className:'mute',textContent:'Pour une entrée, choisissez qui verse l’argent. Pour une dépense, qui la paie.'}));
+ const box=el('div',{className:'box'});
+ list('tx').filter(t=>t.date.startsWith(month.value)).sort((a,b)=>b.date.localeCompare(a.date)).forEach(t=>box.append(row(t.titre,`${t.date.split('-').reverse().join('/')}, ${t.cat}, ${t.qui}`,el('span',{className:t.type==='Entrée'?'plus':'',textContent:(t.type==='Entrée'?'+':'−')+eur(t.montant)}),del('tx',t.id))));
+ if(!box.children.length)box.textContent='Aucun mouvement ce mois.';v.append(box);
+},
+'Factures'(v){
+ v.append(form([input('titre','Facture (loyer, EDF, Internet…)'),amount(),input('jour','Jour du mois (1-31)','number',{min:1,max:31}),select('cat',['Loyer','Électricité','Internet','Maison','Autre'])],'Ajouter la facture mensuelle',x=>save('bills',uid(),x)));
+ const box=el('div',{className:'box'}),[y,m]=month.value.split('-');
+ list('bills').sort((a,b)=>a.jour-b.jour).forEach(f=>{
+  const id=`f_${f.id}_${month.value}`,paid=!!data.tx[id],day=Math.min(+f.jour,new Date(y,m,0).getDate()),date=`${month.value}-${String(day).padStart(2,'0')}`,late=!paid&&date<iso(today);
+  const c=el('input',{type:'checkbox',checked:paid,ariaLabel:'Payée : '+f.titre});
+  c.onchange=()=>save('tx',id,c.checked?{type:'Dépense',titre:f.titre,montant:f.montant,cat:f.cat,date,qui:'Compte commun'}:null);
+  const r=row(f.titre,`Échéance le ${day}/${m}`+(paid?', payée':late?', en retard':''),eur(f.montant),del('bills',f.id));r.prepend(c);if(late)r.classList.add('late');box.append(r)});
+ if(!box.children.length)box.textContent='Ajoutez votre loyer, l’électricité et Internet.';
+ v.append(box,el('p',{className:'mute',textContent:'Cocher une facture l’ajoute aux dépenses du compte commun.'}));
+},
+'Listes'(v){
+ v.append(form([input('titre','À acheter ou à faire'),select('liste',['Marché','Maison','Tâches'])],'Ajouter à la liste',x=>save('items',uid(),{...x,fait:false})));
+ ['Marché','Maison','Tâches'].forEach(n=>{const box=el('div',{className:'box'});
+  list('items').filter(i=>i.liste===n).sort((a,b)=>a.fait-b.fait).forEach(i=>{const c=el('input',{type:'checkbox',checked:i.fait,ariaLabel:i.titre});c.onchange=()=>save('items',i.id,{titre:i.titre,liste:n,fait:c.checked});const r=el('div',{className:'row'+(i.fait?' done':'')},c,el('div',{textContent:i.titre}),del('items',i.id));box.append(r)});
+  if(!box.children.length)box.textContent='Rien pour le moment.';v.append(el('h2',{textContent:n}),box)});
+}};
+let pending=false;
+function draw(force){
+ const a=document.activeElement;
+ if(!force&&a&&$('#view').contains(a)&&a.matches('input:not([type=checkbox]),select')){pending=true;return}
+ pending=false;
+ const drafts=[...document.querySelectorAll('#view form')].map(f=>[...f.elements].map(e=>e.value));
+ $('#nav').replaceChildren(...Object.keys(views).map(n=>{const b=el('button',{textContent:n,ariaPressed:String(n===tab)});b.onclick=()=>{tab=n;$('#view').replaceChildren();draw(true)};return b}));
+ const v=el('div');views[tab](v);$('#view').replaceChildren(...v.children);
+ if(!force)document.querySelectorAll('#view form').forEach((f,i)=>[...f.elements].forEach((e,j)=>{if(drafts[i]?.[j])e.value=drafts[i][j]}));
+}
+month.onchange=()=>{if(!month.value)month.value=iso(today).slice(0,7);draw(true)};
+$('#view').addEventListener('focusout',()=>setTimeout(()=>pending&&draw()));
+draw(true);
+let stops=[];
+try{
+ firebase.initializeApp(firebaseConfig);
+ const auth=firebase.auth(),fs=firebase.firestore();
+ fs.enablePersistence().catch(()=>{});
+ $('#login').onsubmit=e=>{e.preventDefault();auth.signInWithEmailAndPassword($('#mail').value,$('#pass').value).then(()=>$('#pass').value='').catch(()=>$('#status').textContent='Connexion impossible : vérifiez l’e-mail et le mot de passe.')};
+ $('#out').onclick=()=>auth.signOut();
+ auth.onAuthStateChanged(u=>{
+  stops.forEach(f=>f());stops=[];Object.keys(data).forEach(c=>data[c]={});
+  $('#login').hidden=!!u;$('#app').hidden=!u;db=u?fs:null;
+  $('#status').textContent=u?'Partagé entre vous deux.':'Connectez-vous.';draw(true);
+  if(u)stops=Object.keys(data).map(c=>fs.collection(c).onSnapshot(s=>{data[c]={};s.docs.forEach(d=>data[c][d.id]=d.data());draw()},()=>$('#status').textContent='Accès refusé : vérifiez les règles Firebase.'));
+ });
+}catch(e){$('#status').textContent='Configuration manquante : remplissez config.js.'}
+</script></body></html>
