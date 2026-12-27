@@ -5,9 +5,9 @@
 <meta name="claude:search" content="Application de couple en français pour gérer le budget du foyer : compte commun, dépenses et entrées par mois, factures avec échéances, listes de courses et de tâches partagées.">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
 <style>
-:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);--bg:#eef0f6;--card:#fff;--ink:#27213c;--mute:#67627c;--line:#d9d8e5;--a:#0d7c72;--b:#f2a93b;--bad:#b83a52;color-scheme:light}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#181527;--card:#231f36;--ink:#efedf8;--mute:#a9a4c0;--line:#3a3552;--a:#4cc2b5;--bad:#ff8398;color-scheme:dark}}
-:root[data-theme=dark]{--bg:#181527;--card:#231f36;--ink:#efedf8;--mute:#a9a4c0;--line:#3a3552;--a:#4cc2b5;--bad:#ff8398;color-scheme:dark}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);--bg:#ebf3fb;--card:#fff;--ink:#12335c;--mute:#546b87;--line:#cfdeee;--a:#1769c2;--b:#f2a93b;--bad:#b83a52;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0c1726;--card:#14243a;--ink:#e8f2fd;--mute:#9db4cf;--line:#2a4060;--a:#6bb6ff;--bad:#ff8398;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0c1726;--card:#14243a;--ink:#e8f2fd;--mute:#9db4cf;--line:#2a4060;--a:#6bb6ff;--bad:#ff8398;color-scheme:dark}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
 main{max-width:620px;margin:auto;padding:16px}
 h1,h2,.big{font-family:"Bricolage Grotesque",system-ui,sans-serif;margin:0}h1{font-size:1.5rem}h2{font-size:1.15rem;margin:22px 0 8px}
@@ -23,14 +23,24 @@ form{display:grid;grid-template-columns:1fr 1fr;gap:8px}form .go{grid-column:1/-
 .x{border:0;background:none;color:var(--mute)}.plus{color:var(--a);font-weight:700}.late{color:var(--bad)}
 .bar{height:10px;border-radius:9px;background:var(--line);overflow:hidden;margin:5px 0 10px}.bar i{display:block;height:100%;background:var(--a)}
 [hidden]{display:none!important}.head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+body{--t:#0b3d91;--soft:rgba(11,61,145,.08)}body[data-tab=Argent]{--t:#0066b3;--soft:rgba(0,102,179,.11)}body[data-tab=Factures]{--t:#4338a8;--soft:rgba(67,56,168,.11)}body[data-tab=Listes]{--t:#00707f;--soft:rgba(0,112,127,.11)}
+body{background-image:linear-gradient(var(--soft),var(--soft))}
+nav button[aria-pressed=true],.go{background:var(--t);border-color:var(--t);color:#fff}
+h2{background:var(--c,var(--t));color:#fff;border-radius:10px;padding:6px 12px}
+.box{border-top:5px solid var(--c,var(--t))}
+.row{border-bottom-color:var(--line);padding-left:2px}.row::before{content:"";width:11px;height:11px;border-radius:50%;background:var(--c,var(--t));flex:none}
+.c0{--c:#0066b3}.c1{--c:#4338a8}.c2{--c:#00707f}
 </style></head><body><main>
-<div class="head"><h1>Notre foyer</h1><input type="month" id="month" aria-label="Mois"></div>
+<div class="head"><h1>🏠 Notre foyer</h1><input type="month" id="month" aria-label="Mois"></div>
 <p class="mute" id="status">Connexion…</p>
 <form id="login" class="box" hidden><input type="email" id="mail" placeholder="E-mail" required autocomplete="username"><input type="password" id="pass" placeholder="Mot de passe" required autocomplete="current-password"><button class="go">Se connecter</button></form>
 <div id="app" hidden><nav id="nav"></nav><div id="view"></div><button id="out" class="x">Se déconnecter</button></div>
 </main>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script><script src="config.js"></script>
 <script>
+const ICO={'Résumé':'📊','Argent':'💶','Factures':'🧾','Listes':'🛒','Courses':'🛍️','Loyer':'🏠','Électricité':'💡','Internet':'🌐','Transport':'🚗','Santé':'💊','Maison':'🏡','Loisirs':'🎉','Salaire / apport':'💰','Autre':'📌','Marché':'🥕','Tâches':'🧹','Dépense':'💸','Entrée':'💰','Compte commun':'🏦'};
+const tone=t=>'c'+Object.keys(ICO).indexOf(t)%3;
+const ico=t=>ICO[t]?ICO[t]+' '+t:t;
 const $=s=>document.querySelector(s),eur=n=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'}).format(n);
 const today=new Date(),iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
 let db=null,tab='Résumé',data={tx:{},bills:{},items:{},config:{}};
@@ -45,7 +55,7 @@ async function save(c,id,v){
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 function del(c,id){const b=el('button',{className:'x',textContent:'✕',ariaLabel:'Supprimer'});b.onclick=()=>b.textContent==='✕'?b.textContent='Supprimer ?':save(c,id,null);return b}
 function input(name,ph,type='text',extra={}){return el('input',{name,placeholder:ph,type,required:true,ariaLabel:ph,...extra})}
-function select(name,opts){return el('select',{name,ariaLabel:name},...opts.map(o=>el('option',{textContent:o})))}
+function select(name,opts){return el('select',{name,ariaLabel:name},...opts.map(o=>el('option',{value:o,textContent:ico(o)})))}
 function form(fields,label,fn){const f=el('form',{className:'box'},...fields,el('button',{className:'go',textContent:label}));f.onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(f));if('montant'in v){v.montant=parseFloat(v.montant.replace(',','.'));if(!(v.montant>0))return}f.reset();fn(v)};return f}
 const amount=()=>input('montant','Montant (€)','text',{inputMode:'decimal'});
 const row=(title,sub,...right)=>el('div',{className:'row'},el('div',{},title,el('div',{className:'mute',textContent:sub})),...right);
@@ -59,7 +69,7 @@ const views={
  names().forEach(n=>who.append(el('p',{textContent:`${n} : ${eur(sum(inc.filter(t=>t.qui===n)))} versés au compte, ${eur(sum(out.filter(t=>t.qui===n)))} payés de sa poche`})));
  v.append(el('h2',{textContent:'Qui a mis quoi'}),who);
  const cats={};out.forEach(t=>cats[t.cat]=(cats[t.cat]||0)+t.montant);
- const box=el('div',{className:'box'});Object.entries(cats).sort((a,b)=>b[1]-a[1]).forEach(([c,n])=>{const i=el('i');i.style.width=n/sum(out)*100+'%';box.append(c+' : '+eur(n),el('div',{className:'bar'},i))});
+ const box=el('div',{className:'box'});Object.entries(cats).sort((a,b)=>b[1]-a[1]).forEach(([c,n])=>{const i=el('i');i.style.width=n/sum(out)*100+'%';box.append(ico(c)+' : '+eur(n),el('div',{className:'bar'},i))});
  if(!out.length)box.textContent='Aucune dépense ce mois. Ajoutez-en une dans « Argent ».';
  v.append(el('h2',{textContent:'Dépenses par catégorie'}),box);
  const [a,b]=names();v.append(el('h2',{textContent:'Vos prénoms'}),form([input('a',a),input('b',b)],'Enregistrer les prénoms',x=>save('config','noms',x)));
@@ -69,7 +79,7 @@ const views={
  v.append(form([select('type',['Dépense','Entrée']),amount(),input('titre','Description'),d,select('cat',['Courses','Loyer','Électricité','Internet','Transport','Santé','Maison','Loisirs','Salaire / apport','Autre']),select('qui',['Compte commun',...names()])],'Ajouter',x=>save('tx',uid(),x)),
  el('p',{className:'mute',textContent:'Pour une entrée, choisissez qui verse l’argent. Pour une dépense, qui la paie.'}));
  const box=el('div',{className:'box'});
- list('tx').filter(t=>t.date.startsWith(month.value)).sort((a,b)=>b.date.localeCompare(a.date)).forEach(t=>box.append(row(t.titre,`${t.date.split('-').reverse().join('/')}, ${t.cat}, ${t.qui}`,el('span',{className:t.type==='Entrée'?'plus':'',textContent:(t.type==='Entrée'?'+':'−')+eur(t.montant)}),del('tx',t.id))));
+ list('tx').filter(t=>t.date.startsWith(month.value)).sort((a,b)=>b.date.localeCompare(a.date)).forEach(t=>box.append(row(ico(t.cat).split(' ')[0]+' '+t.titre,`${t.date.split('-').reverse().join('/')}, ${t.cat}, ${t.qui}`,el('span',{className:t.type==='Entrée'?'plus':'',textContent:(t.type==='Entrée'?'+':'−')+eur(t.montant)}),del('tx',t.id))));
  if(!box.children.length)box.textContent='Aucun mouvement ce mois.';v.append(box);
 },
 'Factures'(v){
@@ -79,15 +89,15 @@ const views={
   const id=`f_${f.id}_${month.value}`,paid=!!data.tx[id],day=Math.min(+f.jour,new Date(y,m,0).getDate()),date=`${month.value}-${String(day).padStart(2,'0')}`,late=!paid&&date<iso(today);
   const c=el('input',{type:'checkbox',checked:paid,ariaLabel:'Payée : '+f.titre});
   c.onchange=()=>save('tx',id,c.checked?{type:'Dépense',titre:f.titre,montant:f.montant,cat:f.cat,date,qui:'Compte commun'}:null);
-  const r=row(f.titre,`Échéance le ${day}/${m}`+(paid?', payée':late?', en retard':''),eur(f.montant),del('bills',f.id));r.prepend(c);if(late)r.classList.add('late');box.append(r)});
+  const r=row(ico(f.cat).split(' ')[0]+' '+f.titre,`Échéance le ${day}/${m}`+(paid?', payée':late?', en retard':''),eur(f.montant),del('bills',f.id));r.prepend(c);if(late)r.classList.add('late');box.append(r)});
  if(!box.children.length)box.textContent='Ajoutez votre loyer, l’électricité et Internet.';
  v.append(box,el('p',{className:'mute',textContent:'Cocher une facture l’ajoute aux dépenses du compte commun.'}));
 },
 'Listes'(v){
  v.append(form([input('titre','À acheter ou à faire'),select('liste',['Marché','Maison','Tâches'])],'Ajouter à la liste',x=>save('items',uid(),{...x,fait:false})));
- ['Marché','Maison','Tâches'].forEach(n=>{const box=el('div',{className:'box'});
+ ['Marché','Maison','Tâches'].forEach((n,k)=>{const box=el('div',{className:'box c'+k});
   list('items').filter(i=>i.liste===n).sort((a,b)=>a.fait-b.fait).forEach(i=>{const c=el('input',{type:'checkbox',checked:i.fait,ariaLabel:i.titre});c.onchange=()=>save('items',i.id,{titre:i.titre,liste:n,fait:c.checked});const r=el('div',{className:'row'+(i.fait?' done':'')},c,el('div',{textContent:i.titre}),del('items',i.id));box.append(r)});
-  if(!box.children.length)box.textContent='Rien pour le moment.';v.append(el('h2',{textContent:n}),box)});
+  if(!box.children.length)box.textContent='Rien pour le moment.';v.append(el('h2',{className:'c'+k,textContent:ico(n)}),box)});
 }};
 let pending=false;
 function draw(force){
@@ -95,8 +105,8 @@ function draw(force){
  if(!force&&a&&$('#view').contains(a)&&a.matches('input:not([type=checkbox]),select')){pending=true;return}
  pending=false;
  const drafts=[...document.querySelectorAll('#view form')].map(f=>[...f.elements].map(e=>e.value));
- $('#nav').replaceChildren(...Object.keys(views).map(n=>{const b=el('button',{textContent:n,ariaPressed:String(n===tab)});b.onclick=()=>{tab=n;$('#view').replaceChildren();draw(true)};return b}));
- const v=el('div');views[tab](v);$('#view').replaceChildren(...v.children);
+ $('#nav').replaceChildren(...Object.keys(views).map(n=>{const b=el('button',{textContent:ico(n),ariaPressed:String(n===tab)});b.onclick=()=>{tab=n;$('#view').replaceChildren();draw(true)};return b}));
+ document.body.dataset.tab=tab;const v=el('div');views[tab](v);$('#view').replaceChildren(...v.children);
  if(!force)document.querySelectorAll('#view form').forEach((f,i)=>[...f.elements].forEach((e,j)=>{if(drafts[i]?.[j])e.value=drafts[i][j]}));
 }
 month.onchange=()=>{if(!month.value)month.value=iso(today).slice(0,7);draw(true)};
